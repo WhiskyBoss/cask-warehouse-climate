@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>酒窖微氣候模型 Cask Warehouse Climate</title>
+<style>
+:root{--bg:#171310;--panel:#241d17;--panel2:#2d241b;--ink:#f3e9da;--mut:#c4b096;--acc:#e09a3c;--acc2:#7fb069;--line:#4a3a28;--bad:#e4572e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+.agebar{background:#8f1d1d;color:#fff;text-align:center;font-weight:800;padding:.65rem 1rem;font-size:1.05rem;letter-spacing:.08em;position:sticky;top:0;z-index:10}
+.wrap{max-width:1080px;margin:0 auto;padding:1rem}
+h1{margin:.4rem 0 .2rem;font-size:1.7rem}h2{font-size:1.15rem;margin:.2rem 0 .6rem;color:var(--acc)}
+.sub{color:var(--mut);margin:.2rem 0 1rem}
+.tag{display:inline-block;border:1px solid var(--acc);color:var(--acc);border-radius:999px;padding:.05rem .6rem;font-size:.8rem;margin-right:.4rem}
+.grid{display:grid;grid-template-columns:1fr;gap:1rem}@media(min-width:860px){.grid{grid-template-columns:340px 1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:1rem}
+label{display:block;font-size:.88rem;color:var(--mut);margin:.7rem 0 .25rem}
+select,input[type=range]{width:100%}select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.5rem}
+.val{color:var(--acc);font-weight:700}
+.btns{display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:.45rem .9rem;cursor:pointer;font-size:.9rem}
+button.on{background:var(--acc);color:#1c130a;font-weight:700;border-color:var(--acc)}
+canvas{width:100%;height:auto;background:#1b1510;border:1px solid var(--line);border-radius:10px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.6rem;margin:.8rem 0}
+.kpi{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.6rem}.kpi b{display:block;font-size:1.25rem;color:var(--acc)}.kpi span{font-size:.78rem;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:.86rem}th,td{padding:.4rem .35rem;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+.best{background:rgba(224,154,60,.16);font-weight:700}
+.note{font-size:.85rem;color:var(--mut)}footer{color:var(--mut);font-size:.82rem;border-top:1px solid var(--line);margin-top:1.2rem;padding:1rem 0 2rem}
+.legend{font-size:.8rem;color:var(--mut)}.dot{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin:0 .25em 0 .8em}
+</style>
+</head>
+<body>
+<div class="agebar">⚠ 未滿十八歲禁止飲酒 · 酒後不開車 · 安全有保障</div>
+<div class="wrap">
+<h1>🛢️ 酒窖微氣候模型</h1>
+<p class="sub">Cask Warehouse Climate — Dunnage（低矮土牆倉）vs Racked（高層鋼架倉）的微氣候、季節呼吸效應、濕度對 ABV 軌跡的影響與酒桶位置最佳化。</p>
+<p><span class="tag">示意模型</span><span class="tag">教學用途</span><span class="tag">非任何酒廠官方數據</span></p>
+
+<div class="grid">
+<section class="card" aria-label="控制面板">
+<h2>參數設定</h2>
+<label>氣候情境</label>
+<div class="btns" id="climateBtns">
+<button data-climate="scotland">蘇格蘭高地</button><button data-climate="taiwan">台灣亞熱帶</button><button data-climate="kentucky">肯塔基</button>
+</div>
+<label>倉庫型式</label>
+<div class="btns" id="whBtns">
+<button data-wh="dunnage">Dunnage 土牆倉</button><button data-wh="racked">Racked 鋼架倉</button>
+</div>
+<label>陳年年數 <span class="val" id="yearsVal"></span></label>
+<input type="range" id="years" min="3" max="30" step="1" value="12">
+<label>入桶酒精度 ABV <span class="val" id="abvVal"></span></label>
+<input type="range" id="abv0" min="55" max="70" step="0.5" value="63.5">
+<label>酒桶容量 <span class="val" id="sizeVal"></span></label>
+<input type="range" id="size" min="50" max="500" step="10" value="200">
+<label>酒桶高度位置（層高比例） <span class="val" id="heightVal"></span></label>
+<input type="range" id="height" min="0" max="100" step="5" value="20">
+<label>距外牆距離 <span class="val" id="wallVal"></span></label>
+<input type="range" id="wall" min="0" max="20" step="1" value="6">
+<label>桶材透氣性（天使份額倍率） <span class="val" id="permVal"></span></label>
+<input type="range" id="perm" min="50" max="200" step="5" value="100">
+<label>位置最佳化目標</label>
+<select id="objective">
+<option value="balanced">均衡：熟成強度 − 天使份額損失</option>
+<option value="maturation">最快熟成（風味萃取最大）</option>
+<option value="preserve">最省酒液（天使份額最小）</option>
+<option value="abvTarget">ABV 目標：期末接近 58%</option>
+</select>
+<p class="note">模型：室外季節溫濕度 → 倉庫熱慣性一階滯後 + 垂直溫度梯度 + Magnus 飽和水氣壓推導各層相對濕度 → 乙醇/水雙通量蒸發 ODE（月步進）→ ABV 與酒液量軌跡。參數為教學校準之示意值，非實測。</p>
+</section>
+
+<section>
+<div class="card">
+<h2>倉內微氣候（一年，逐日）</h2>
+<canvas id="climateChart" width="720" height="300"></canvas>
+<p class="legend"><span class="dot" style="background:#e4572e"></span>室外溫度<span class="dot" style="background:#e09a3c"></span>酒桶位置溫度<span class="dot" style="background:#4ea5d9"></span>酒桶位置相對濕度（右軸 %）</p>
+<div class="kpis" id="climateKpis"></div>
+</div>
+<div class="card" style="margin-top:1rem">
+<h2>酒桶軌跡：ABV 與剩餘酒液</h2>
+<canvas id="caskChart" width="720" height="300"></canvas>
+<p class="legend"><span class="dot" style="background:#e09a3c"></span>ABV %<span class="dot" style="background:#7fb069"></span>剩餘酒液 %</p>
+<div class="kpis" id="caskKpis"></div>
+<p class="note" id="explain"></p>
+</div>
+<div class="card" style="margin-top:1rem">
+<h2>酒桶位置最佳化（全倉網格搜尋）</h2>
+<canvas id="heatChart" width="720" height="260"></canvas>
+<p class="legend">熱力圖：橫軸＝距外牆距離，縱軸＝高度層；顏色越亮分數越高。★ 為最佳位置。</p>
+<div id="optTable"></div>
+</div>
+</section>
+</div>
+
+<footer>
+<strong>免責聲明：</strong>本頁為示意模型與教學模擬，所有氣候、蒸發率與 ABV 軌跡皆為簡化參數化之估計，非任何酒廠、倉庫或產品之官方數據，不構成投資、購買或品飲建議。實際陳年結果受桶材、倉庫微氣候、酒液成分等多重因素影響。
+<br><strong>未滿十八歲禁止飲酒；酒後不開車，安全有保障。飲酒過量，有害健康。</strong>
+</footer>
+</div>
+
+<script>
+"use strict";
+/* ---------- deterministic RNG ---------- */
+function createRng(seed){let s=(seed>>>0)||1;return function(){s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+var clamp=function(x,a,b){return Math.min(b,Math.max(a,x));};
+
+/* ---------- physics helpers ---------- */
+/* Magnus saturation vapour pressure, kPa */
+function saturationVaporPressure(tC){return 0.61094*Math.exp(17.625*tC/(tC+243.04));}
+/* saturation absolute humidity, g/m^3 */
+function saturationAH(tC){return 216.7*(saturationVaporPressure(tC)*10)/(tC+273.15);}
+function absoluteHumidity(tC,rh){return saturationAH(tC)*rh;}
+function relativeHumidity(tC,ah){return clamp(ah/saturationAH(tC),0.02,1);}
+
+var CLIMATES={
+ scotland:{name:"蘇格蘭高地",tMean:9,tAmp:5.5,rhMean:0.82,rhAmp:0.05,peakDay:205},
+ taiwan:{name:"台灣亞熱帶",tMean:23.5,tAmp:6.5,rhMean:0.76,rhAmp:0.06,peakDay:210},
+ kentucky:{name:"肯塔基",tMean:14,tAmp:11,rhMean:0.68,rhAmp:0.07,peakDay:200}
+};
+var WAREHOUSES={
+ dunnage:{name:"Dunnage 土牆倉",heightM:3.2,tauDays:45,ventTauDays:30,gradient:0.35,solarGain:0.3,earthMoisture:0.55,wallCoupling:0.25},
+ racked:{name:"Racked 鋼架倉",heightM:12,tauDays:6,ventTauDays:4,gradient:0.55,solarGain:2.2,earthMoisture:0,wallCoupling:0.8}
+};
+
+function outdoorClimate(climate,doy){
+ var c=CLIMATES[climate];
+ var phase=2*Math.PI*(doy-c.peakDay)/365;
+ var t=c.tMean+c.tAmp*Math.cos(phase);
+ var rh=clamp(c.rhMean-c.rhAmp*Math.cos(phase),0.3,0.97);
+ return {t:t,rh:rh};
+}
+
+/* Simulate one representative year of warehouse microclimate at a cask position.
+   heightFrac 0..1 of warehouse height, wallDistM metres from exterior wall.
+   Returns daily series + summary. Pure & deterministic. */
+function simulateWarehouse(opts){
+ opts=opts||{};
+ var climate=opts.climate||"scotland", wh=WAREHOUSES[opts.warehouse||"dunnage"];
+ var heightFrac=clamp(opts.heightFrac==null?0.2:opts.heightFrac,0,1);
+ var wallDist=opts.wallDistM==null?6:opts.wallDistM;
+ var z=heightFrac*wh.heightM;
+ /* wall proximity amplifies seasonal swing & solar gain */
+ var wallFactor=Math.exp(-wallDist/7)*wh.wallCoupling;
+ var tau=wh.tauDays*(1-0.55*wallFactor);
+ var tIn=CLIMATES[climate].tMean, ah=absoluteHumidity(tIn,CLIMATES[climate].rhMean);
+ var days=[];
+ for(var spin=0;spin<2;spin++){ /* spin-up year then record year */
+  for(var doy=0;doy<365;doy++){
+   var out=outdoorClimate(climate,doy);
+   var solar=wh.solarGain*Math.max(0,Math.cos(2*Math.PI*(doy-200)/365))*(0.4+0.6*heightFrac)*(0.5+wallFactor);
+   var tTarget=out.t+solar;
+   tIn+=(tTarget-tIn)*(1-Math.exp(-1/Math.max(1,tau)));
+   var ahOut=absoluteHumidity(out.t,out.rh);
+   ah+=(ahOut-ah)*(1-Math.exp(-1/Math.max(1,wh.ventTauDays)));
+   if(wh.earthMoisture>0){ /* earth floor moisture source pulls AH toward humid */
+     var ahEarth=saturationAH(tIn)*0.88;
+     ah+=(ahEarth-ah)*0.02*wh.earthMoisture*(1-heightFrac*0.7);
+   }
+   if(spin===1){
+     var tPos=tIn+wh.gradient*(z-wh.heightM*0.25);
+     days.push({doy:doy,tOut:out.t,rhOut:out.rh,t:tPos,rh:relativeHumidity(tPos,ah),ah:ah});
+   }
+  }
+ }
+ var tMin=1e9,tMax=-1e9,tSum=0,rhSum=0;
+ days.forEach(function(d){tMin=Math.min(tMin,d.t);tMax=Math.max(tMax,d.t);tSum+=d.t;rhSum+=d.rh;});
+ return {days:days,tMean:tSum/365,rhMean:rhSum/365,tMin:tMin,tMax:tMax,tSwing:tMax-tMin,
+   heightM:z,warehouse:opts.warehouse||"dunnage",climate:climate};
+}
+
+/* Monthly mean T/RH at position, derived from daily sim */
+function monthlyClimate(sim){
+ var m=[];for(var i=0;i<12;i++)m.push({t:0,rh:0,n:0});
+ sim.days.forEach(function(d){var i=Math.min(11,Math.floor(d.doy/30.42));m[i].t+=d.t;m[i].rh+=d.rh;m[i].n++;});
+ return m.map(function(x){return {t:x.t/x.n,rh:x.rh/x.n};});
+}
+
+/* Evaporation flux model (teaching calibration, see README):
+   ethanol flux  Le = A*f(T)*0.55*abv
+   water flux    Lw = A*f(T)*1.78*((1-abv) - 0.363*RH)   (may go slightly negative: water uptake)
+   f(T) = (psat(T)/psat(10C))^0.8 ; A chosen so Scotland dunnage ~2%/yr angel's share.
+   Cask size scales surface/volume ~ (200/V)^(1/3). */
+var EVAP_A=0.0417;
+function evapFactor(tC){return Math.pow(saturationVaporPressure(tC)/saturationVaporPressure(10),0.8);}
+function maturationRate(tC){return Math.pow(2,(tC-10)/10);} /* relative extraction rate, doubles /10C */
+
+function simulateCask(opts){
+ opts=opts||{};
+ var years=opts.years||12, abv=(opts.abv0==null?63.5:opts.abv0)/100;
+ var volume0=opts.volumeL||200, perm=opts.permeability==null?1:opts.permeability;
+ var sim=opts.warehouseSim||simulateWarehouse(opts);
+ var months=monthlyClimate(sim);
+ var surfScale=Math.pow(200/volume0,1/3);
+ var ethanol=abv*volume0, water=(1-abv)*volume0, volume=volume0;
+ var maturation=0, breathing=0, prevT=months[11].t;
+ var series=[{year:0,abv:abv*100,volume:volume,volumePct:100,maturation:0}];
+ var totalMonths=Math.round(years*12);
+ for(var i=0;i<totalMonths;i++){
+   var mc=months[i%12], f=evapFactor(mc.t), a=abv;
+   var le=EVAP_A*f*0.55*a*volume*perm*surfScale/12;              /* litres ethanol / month */
+   var lw=EVAP_A*f*1.78*((1-a)-0.363*mc.rh)*volume*perm*surfScale/12;
+   lw=Math.max(lw,-0.05*EVAP_A*f*volume/12);                     /* cap water uptake */
+   ethanol=Math.max(0,ethanol-le); water=Math.max(0,water-lw);
+   volume=ethanol+water; abv=volume>0?ethanol/volume:0;
+   maturation+=maturationRate(mc.t)/12;
+   /* seasonal breathing: headspace air + liquid thermal expansion exchange */
+   var headspace=Math.max(0,volume0-volume)+volume0*0.02;
+   breathing+=Math.abs(mc.t-prevT)*(headspace/293+volume*0.001)/12*12/12; prevT=mc.t;
+   if((i+1)%12===0)series.push({year:(i+1)/12,abv:abv*100,volume:volume,volumePct:100*volume/volume0,maturation:maturation});
+ }
+ var angelSharePct=100*(1-volume/volume0);
+ return {series:series,finalAbv:abv*100,finalVolume:volume,volumePct:100*volume/volume0,
+   angelSharePct:angelSharePct,angelSharePerYear:angelSharePct/years,
+   maturationIndex:maturation,maturationPerYear:maturation/years,
+   breathingLitresPerYear:breathing/years,monthly:months,warehouseSim:sim};
+}
+
+/* Grid-search cask positions; objective scoring. Returns ranked list. */
+function optimizePositions(opts){
+ opts=opts||{};
+ var objective=opts.objective||"balanced", targetAbv=opts.targetAbv==null?58:opts.targetAbv;
+ var heights=opts.heights||[0.05,0.2,0.35,0.5,0.65,0.8,0.95];
+ var walls=opts.walls||[0.5,2,4,7,11,16];
+ var results=[];
+ heights.forEach(function(h){walls.forEach(function(w){
+   var sim=simulateWarehouse({climate:opts.climate,warehouse:opts.warehouse,heightFrac:h,wallDistM:w});
+   var cask=simulateCask({years:opts.years,abv0:opts.abv0,volumeL:opts.volumeL,permeability:opts.permeability,warehouseSim:sim});
+   var score;
+   if(objective==="maturation")score=cask.maturationPerYear*10-cask.angelSharePerYear*0.5;
+   else if(objective==="preserve")score=-cask.angelSharePerYear*10+cask.maturationPerYear;
+   else if(objective==="abvTarget")score=-Math.abs(cask.finalAbv-targetAbv)*5-cask.angelSharePerYear;
+   else score=cask.maturationPerYear*8-cask.angelSharePerYear*2.2;
+   results.push({heightFrac:h,wallDistM:w,score:score,finalAbv:cask.finalAbv,
+     angelSharePerYear:cask.angelSharePerYear,maturationPerYear:cask.maturationPerYear,
+     tMean:sim.tMean,rhMean:sim.rhMean,tSwing:sim.tSwing});
+ });});
+ results.sort(function(a,b){return b.score-a.score;});
+ return results;
+}
+
+/* ---------- UI ---------- */
+var state={climate:"scotland",warehouse:"dunnage",result:null,opt:null};
+function $(id){return document.getElementById(id);}
+function ctxOf(id){var c=$(id);if(!c||!c.getContext)return null;try{return c.getContext("2d");}catch(e){return null;}}
+function drawLines(id,seriesList,labels){
+ var c=$(id),ctx=ctxOf(id);if(!ctx)return;
+ var W=c.width,H=c.height,pad=38;ctx.clearRect(0,0,W,H);
+ ctx.strokeStyle="#4a3a28";ctx.fillStyle="#c4b096";ctx.font="11px sans-serif";
+ var all=[];seriesList.forEach(function(s){s.data.forEach(function(v){all.push(v);});});
+ var mn=Math.min.apply(null,all),mx=Math.max.apply(null,all);if(mx-mn<1e-6){mx+=1;mn-=1;}
+ var padY=(mx-mn)*0.12;mn-=padY;mx+=padY;
+ for(var g=0;g<=4;g++){var y=pad+(H-2*pad)*g/4,v=mx-(mx-mn)*g/4;
+   ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(W-8,y);ctx.stroke();
+   ctx.fillText(v.toFixed(1),4,y+4);}
+ seriesList.forEach(function(s){
+   ctx.strokeStyle=s.color;ctx.lineWidth=2;ctx.beginPath();
+   s.data.forEach(function(v,i){var x=pad+(W-pad-12)*i/(s.data.length-1),y=pad+(H-2*pad)*(mx-v)/(mx-mn);
+     i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+   ctx.stroke();});
+ if(labels){ctx.fillStyle="#c4b096";ctx.fillText(labels[0],pad,H-8);ctx.fillText(labels[1],W-70,H-8);}
+}
+function drawHeat(results,heights,walls){
+ var c=$("heatChart"),ctx=ctxOf("heatChart");if(!ctx)return;
+ var W=c.width,H=c.height,padL=52,padB=30,padT=12;
+ ctx.clearRect(0,0,W,H);ctx.font="11px sans-serif";
+ var scores=results.map(function(r){return r.score;});
+ var mn=Math.min.apply(null,scores),mx=Math.max.apply(null,scores);
+ var cw=(W-padL-12)/walls.length,ch=(H-padT-padB)/heights.length;
+ var best=results[0];
+ heights.forEach(function(h,hi){walls.forEach(function(w,wi){
+   var r=null;results.forEach(function(x){if(x.heightFrac===h&&x.wallDistM===w)r=x;});
+   var f=mx>mn?(r.score-mn)/(mx-mn):0.5;
+   ctx.fillStyle="rgb("+Math.round(45+200*f)+","+Math.round(35+120*f)+","+Math.round(25+20*f)+")";
+   var x=padL+wi*cw,y=padT+(heights.length-1-hi)*ch;
+   ctx.fillRect(x+1,y+1,cw-2,ch-2);
+   if(r===best){ctx.fillStyle="#fff";ctx.font="bold 16px sans-serif";ctx.fillText("★",x+cw/2-8,y+ch/2+6);ctx.font="11px sans-serif";}
+ });});
+ ctx.fillStyle="#c4b096";
+ walls.forEach(function(w,wi){ctx.fillText(w+"m",padL+wi*cw+cw/2-10,H-10);});
+ heights.forEach(function(h,hi){ctx.fillText(Math.round(h*100)+"%",14,padT+(heights.length-1-hi)*ch+ch/2+4);});
+}
+function kpi(el,items){el.innerHTML=items.map(function(x){return '<div class="kpi"><b>'+x[0]+'</b><span>'+x[1]+'</span></div>';}).join("");}
+function readParams(){
+ return {climate:state.climate,warehouse:state.warehouse,
+  years:+$("years").value,abv0:+$("abv0").value,volumeL:+$("size").value,
+  heightFrac:+$("height").value/100,wallDistM:+$("wall").value,
+  permeability:+$("perm").value/100,objective:$("objective").value};
+}
+function render(){
+ var p=readParams();
+ $("yearsVal").textContent=p.years+" 年";$("abvVal").textContent=p.abv0.toFixed(1)+"%";
+ $("sizeVal").textContent=p.volumeL+" L";$("heightVal").textContent=Math.round(p.heightFrac*100)+"%";
+ $("wallVal").textContent=p.wallDistM+" m";$("permVal").textContent=Math.round(p.permeability*100)+"%";
+ document.querySelectorAll("#climateBtns button").forEach(function(b){b.classList.toggle("on",b.dataset.climate===state.climate);});
+ document.querySelectorAll("#whBtns button").forEach(function(b){b.classList.toggle("on",b.dataset.wh===state.warehouse);});
+ var sim=simulateWarehouse(p),cask=simulateCask(Object.assign({},p,{warehouseSim:sim}));
+ var opt=optimizePositions(p);
+ state.result=cask;state.opt=opt;state.sim=sim;
+ var step=7,days=sim.days.filter(function(_,i){return i%step===0;});
+ drawLines("climateChart",[
+   {color:"#e4572e",data:days.map(function(d){return d.tOut;})},
+   {color:"#e09a3c",data:days.map(function(d){return d.t;})},
+   {color:"#4ea5d9",data:days.map(function(d){return d.rh*40-5;})}
+ ],["1月","12月"]);
+ kpi($("climateKpis"),[
+   [sim.tMean.toFixed(1)+"°C","位置年均溫"],[sim.tSwing.toFixed(1)+"°C","季節溫差（呼吸驅動力）"],
+   [Math.round(sim.rhMean*100)+"%","位置年均相對濕度"],[sim.heightM.toFixed(1)+" m","酒桶高度"]]);
+ drawLines("caskChart",[
+   {color:"#e09a3c",data:cask.series.map(function(s){return s.abv;})},
+   {color:"#7fb069",data:cask.series.map(function(s){return s.volumePct;})}
+ ],["入桶","第 "+p.years+" 年"]);
+ kpi($("caskKpis"),[
+   [cask.finalAbv.toFixed(1)+"%","期末 ABV（入桶 "+p.abv0.toFixed(1)+"%）"],
+   [cask.angelSharePerYear.toFixed(2)+"%/年","天使份額"],
+   [cask.finalVolume.toFixed(0)+" L","剩餘酒液（"+cask.volumePct.toFixed(0)+"%）"],
+   [cask.maturationPerYear.toFixed(2)+"×","熟成速率指數/年"],
+   [cask.breathingLitresPerYear.toFixed(1)+" L/年","季節呼吸換氣量（示意）"]]);
+ var dAbv=cask.finalAbv-p.abv0;
+ $("explain").textContent=(sim.rhMean>0.72
+   ?"高濕環境：水蒸發受抑制、乙醇持續流失，ABV 隨陳年下降（蘇格蘭型軌跡）。"
+   :sim.rhMean<0.6
+   ?"低濕環境：水流失比例高於乙醇，ABV 隨陳年上升（肯塔基型軌跡），同時天使份額較高。"
+   :"中濕環境：乙醇與水流失接近平衡，ABV 變化平緩。")
+   +" 本情境 ABV 變化 "+(dAbv>=0?"+":"")+dAbv.toFixed(1)+" 個百分點。示意模型，非實測。";
+ var heights=[0.05,0.2,0.35,0.5,0.65,0.8,0.95],walls=[0.5,2,4,7,11,16];
+ drawHeat(opt,heights,walls);
+ var rows=opt.slice(0,6).map(function(r,i){
+   return '<tr'+(i===0?' class="best"':'')+'><td>'+(i===0?"★ ":"")+"高度 "+Math.round(r.heightFrac*100)+"% · 距牆 "+r.wallDistM+"m</td>"+
+   "<td>"+r.tMean.toFixed(1)+"°C</td><td>"+Math.round(r.rhMean*100)+"%</td><td>"+r.finalAbv.toFixed(1)+"%</td>"+
+   "<td>"+r.angelSharePerYear.toFixed(2)+"%/年</td><td>"+r.maturationPerYear.toFixed(2)+"×</td><td>"+r.score.toFixed(1)+"</td></tr>";}).join("");
+ $("optTable").innerHTML="<table><tr><th>位置（前 6 名）</th><th>均溫</th><th>均濕</th><th>期末ABV</th><th>天使份額</th><th>熟成速率</th><th>分數</th></tr>"+rows+"</table>";
+}
+function init(){
+ document.querySelectorAll("#climateBtns button").forEach(function(b){
+   b.addEventListener("click",function(){state.climate=b.dataset.climate;render();});});
+ document.querySelectorAll("#whBtns button").forEach(function(b){
+   b.addEventListener("click",function(){state.warehouse=b.dataset.wh;render();});});
+ ["years","abv0","size","height","wall","perm","objective"].forEach(function(id){
+   $(id).addEventListener("input",render);$(id).addEventListener("change",render);});
+ render();
+}
+init();
+
+window.__app={createRng:createRng,saturationVaporPressure:saturationVaporPressure,
+ saturationAH:saturationAH,relativeHumidity:relativeHumidity,outdoorClimate:outdoorClimate,
+ simulateWarehouse:simulateWarehouse,monthlyClimate:monthlyClimate,simulateCask:simulateCask,
+ optimizePositions:optimizePositions,evapFactor:evapFactor,maturationRate:maturationRate,
+ CLIMATES:CLIMATES,WAREHOUSES:WAREHOUSES,state:state,render:render};
+</script>
+</body>
+</html>
